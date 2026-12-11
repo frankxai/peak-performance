@@ -191,7 +191,13 @@ switch (command) {
   }
 
   case 'preflight': {
-    const workloadValue = readStringFlag('workload') ?? args[1] ?? 'interactive';
+    const explicitWorkload = readStringFlag('workload');
+    if (explicitWorkload === undefined && flags.has('--workload')) {
+      throw new Error('Missing workload after --workload.');
+    }
+    const firstArgument = args[1];
+    const positionalWorkload = firstArgument?.startsWith('-') ? undefined : firstArgument;
+    const workloadValue = explicitWorkload ?? positionalWorkload ?? 'interactive';
     if (!isWorkloadType(workloadValue)) {
       throw new Error(`Unknown workload "${workloadValue}". Use one of: ${WORKLOADS.join(', ')}.`);
     }

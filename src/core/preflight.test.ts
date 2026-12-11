@@ -183,6 +183,16 @@ test('bounds review-lite under maintenance instead of blocking deterministic rev
   assert.match(result.constraints.join(' '), /one bounded workload/i);
 });
 
+test('constrained swarm admission exposes a serial worker budget', () => {
+  const ordinary = evaluatePreflight(maintenance(), 'swarm');
+  assert.equal(ordinary.budget.maxParallelism, 2);
+
+  const constrained = evaluatePreflight(maintenance({ cpuLoadPct: 72 }, 'constrain'), 'swarm');
+  assert.equal(constrained.decision, 'bounded');
+  assert.match(constrained.constraints.join(' '), /no new parallel agents/);
+  assert.equal(constrained.budget.maxParallelism, 1);
+});
+
 test('bounds a build during maintenance instead of blocking normal work', () => {
   const result = evaluatePreflight(maintenance({ crashLoopApp: 'test.exe', crashLoopCount: 20 }, 'maintenance'), 'build');
   assert.equal(result.decision, 'bounded');

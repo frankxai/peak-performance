@@ -275,9 +275,11 @@ export function evaluatePreflight(
     addUnique(actions, 'Archive inactive agent tasks and stop completed SDS-owned servers, then rerun preflight.');
   }
 
+  const postureLimitsParallelism = workload !== 'interactive'
+    && (maintenance.posture === 'constrain' || maintenance.posture === 'maintenance');
   if (postureRequiresHold(maintenance.posture, workload)) {
     addUnique(hardBlocks, `PP posture is ${maintenance.posture}; ${workload} work must wait for pressure to drain.`);
-  } else if (workload !== 'interactive' && (maintenance.posture === 'constrain' || maintenance.posture === 'maintenance')) {
+  } else if (postureLimitsParallelism) {
     addUnique(constraints, `PP posture is ${maintenance.posture}; run one bounded workload with no new parallel agents.`);
   }
 
@@ -374,7 +376,7 @@ export function evaluatePreflight(
       projectedFreeMB,
       cpuCeilingPct: profile.cpuCeilingPct,
       maxTaskRuntimes: profile.maxTaskRuntimes,
-      maxParallelism: storageLimited ? 1 : profile.maxParallelism,
+      maxParallelism: storageLimited || postureLimitsParallelism ? 1 : profile.maxParallelism,
       timeoutMinutes: profile.timeoutMinutes,
     },
     requirements: {

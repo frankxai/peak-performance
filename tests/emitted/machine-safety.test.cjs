@@ -54,3 +54,39 @@ test('compiled classifier retains protection without inventing vendor OS identit
   assert.equal(value.protected, true);
   assert.equal(subject.classifyForFixture('svchost.exe', '').role, 'system');
 });
+
+test('compiled preflight accepts option flags without an explicit workload', async () => {
+  const file = path.resolve(__dirname, '../../dist/cli.js');
+  const source = fs.readFileSync(file, 'utf8');
+  for (const [options, workload] of [
+    [['--json'], 'interactive'],
+    [['--reserve-gb', '2', '--json'], 'interactive'],
+    [['build', '--json'], 'build'],
+    [['--workload', 'build', '--json'], 'build'],
+    [['--workload'], undefined],
+  ]) {
+    const stdout = [];
+    const stderr = [];
+    const process = { argv: ['node', file, 'preflight', ...options], env: {}, cwd: () => __dirname };
+    const preflight = {
+      WORKLOADS: ['interactive', 'build'],
+      isWorkloadType: value => preflight.WORKLOADS.includes(value),
+      readPreflightReserveMB: () => undefined,
+      buildPreflightPlan: workload => ({ workload, decision: 'allow' }),
+    };
+    vm.runInNewContext(source, {
+      exports: {},
+      require: name => name === './core/preflight.js' ? preflight : name === 'node:path' ? path : {},
+      console: { log: value => stdout.push(value), error: value => stderr.push(value) },
+      process,
+    }, { filename: file, timeout: 1000 });
+    await new Promise(resolve => setImmediate(resolve));
+    if (workload === undefined) {
+      assert.deepEqual(stderr, ['Missing workload after --workload.']);
+      assert.equal(process.exitCode, 1);
+      continue;
+    }
+    assert.deepEqual(stderr, []);
+    assert.deepEqual(JSON.parse(stdout[0]), { workload, decision: 'allow' });
+  }
+});
