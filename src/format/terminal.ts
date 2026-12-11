@@ -7,6 +7,7 @@ import type { AuditResult, TrendEntry } from '../types.js';
 import type { ProcessInfo } from '../core/probes.js';
 import type { MaintenancePlan } from '../core/maintenance.js';
 import type { OvernightGuardPlan } from '../core/overnight.js';
+import type { PreflightPlan } from '../core/preflight.js';
 
 type Theme = 'arcanea' | 'plain';
 
@@ -239,6 +240,39 @@ export function formatMaintenancePlan(plan: MaintenancePlan): string {
   lines.push('  Reviewable roles: ' + JSON.stringify(plan.reviewableRoles));
   lines.push('');
 
+  return lines.join('\n');
+}
+
+export function formatPreflightPlan(plan: PreflightPlan): string {
+  const lines: string[] = [];
+  const color = plan.decision === 'allow' ? '\x1b[32m' : plan.decision === 'bounded' ? '\x1b[33m' : '\x1b[31m';
+
+  lines.push('');
+  lines.push('\x1b[1m  Peak Performance Workload Preflight\x1b[0m');
+  lines.push('');
+  lines.push(`  Decision: ${color}\x1b[1m${plan.decision.toUpperCase()}\x1b[0m | Workload: ${plan.workload}`);
+  lines.push(`  ${plan.summary}`);
+  lines.push(`  PP: ${plan.posture} | Swarms: ${plan.swarmPosture}`);
+  lines.push(`  RAM: ${plan.current.ramFreeMB}MB free | Required: ${plan.budget.requiredFreeMB}MB | Projected: ${plan.budget.projectedFreeMB}MB`);
+  lines.push(`  CPU: ${plan.current.cpuLoadPct}% (ceiling ${plan.budget.cpuCeilingPct}%) | Task runtimes: ${plan.current.codexTaskRuntimes}/${plan.budget.maxTaskRuntimes}`);
+  lines.push(`  Limit: ${plan.budget.maxParallelism} parallel | Timeout: ${plan.budget.timeoutMinutes || 'interactive'} minutes`);
+
+  if (plan.hardBlocks.length > 0) {
+    lines.push('');
+    lines.push('  Hard blocks');
+    for (const item of plan.hardBlocks) lines.push(`  - ${item}`);
+  }
+  if (plan.constraints.length > 0) {
+    lines.push('');
+    lines.push('  Constraints');
+    for (const item of plan.constraints) lines.push(`  - ${item}`);
+  }
+  if (plan.actions.length > 0) {
+    lines.push('');
+    lines.push('  Required actions');
+    for (const item of plan.actions) lines.push(`  - ${item}`);
+  }
+  lines.push('');
   return lines.join('\n');
 }
 
