@@ -361,6 +361,9 @@ const WINDOWS_PROTECTED_NAMES = new Set([
   'wudfhost.exe',
 ]);
 
+const MCP_LAUNCHER_NAME = /^(node|pythonw?(?:\d+(?:\.\d+)*)?|bun|deno|uvx?|npx|cmd|powershell|pwsh|bash|sh|railway|headroom)(?:\.exe|\.cmd)?$/i;
+const AGENT_RUNTIME_NAME = /^(node_repl|claude|codex)(?:\.exe|\.cmd)?$/i;
+
 interface WinProcessRow {
   ProcessId?: number | string;
   ParentProcessId?: number | string;
@@ -393,12 +396,7 @@ function classifyProcess(name: string, command: string): Pick<ProcessConsumer, '
   if (PROCESS_MATCHERS.browser(n)) {
     return { role: 'browser', protected: true, protectionReason: 'browser sessions are protected from resource cleanup' };
   }
-  const canHostOrLaunchMcp = new Set([
-    'node.exe', 'node', 'python.exe', 'python', 'pythonw.exe', 'pythonw',
-    'bun.exe', 'bun', 'deno.exe', 'deno', 'railway.exe', 'railway',
-    'cmd.exe', 'cmd', 'bash.exe', 'bash', 'sh.exe', 'sh',
-  ]).has(n);
-  const looksLikeMcpServer = canHostOrLaunchMcp && (
+  const looksLikeMcpServer = MCP_LAUNCHER_NAME.test(n) && (
     cmd.includes('modelcontextprotocol') ||
     /(^|[\s"'\\/])(mcp|mcp-server|mcpserver)([\s"'\\/]|$)/.test(cmd) ||
     /(^|[\s"'\\/])(serve|server)\s+mcp([\s"']|$)/.test(cmd) ||
@@ -582,7 +580,8 @@ function probeWindowsProcesses(info: ProcessInfo): boolean {
     if (!Number.isInteger(Number(row.ProcessId)) || Number(row.ProcessId) < 0 || !Number.isInteger(Number(row.ParentProcessId)) || Number(row.ParentProcessId) < 0 || !Number.isFinite(Number(row.WorkingSetSize)) || Number(row.WorkingSetSize) < 0) info.status = 'unknown';
     // Protected OS processes commonly deny CommandLine. Missing command data
     // for runtimes that can host agents/MCP/builds cannot establish headroom.
-    if (/^(node|node_repl|pythonw?[\d.]*|bun|deno|uvx?|npx|cmd|powershell|pwsh|bash|sh|railway|headroom|claude|codex)(\.exe|\.cmd)?$/i.test(name) && (typeof row.CommandLine !== 'string' || !row.CommandLine.trim())) info.status = 'unknown';
+    if ((MCP_LAUNCHER_NAME.test(name) || AGENT_RUNTIME_NAME.test(name)) &&
+        (typeof row.CommandLine !== 'string' || !row.CommandLine.trim())) info.status = 'unknown';
 
     addProcessCounts(info, name);
 
@@ -657,7 +656,7 @@ export function probeProcesses(): ProcessInfo {
       if (!match) { info.status = 'unknown'; continue; }
       const [, pid, ppid, rssKB, comm, args] = match;
       const name = comm.split('/').pop() ?? comm;
-      if (/^(node|node_repl|pythonw?[\d.]*|bun|deno|uvx?|npx|bash|sh|railway|headroom|claude|codex)$/i.test(name) && !args.trim()) info.status = 'unknown';
+      if ((MCP_LAUNCHER_NAME.test(name) || AGENT_RUNTIME_NAME.test(name)) && !args.trim()) info.status = 'unknown';
       const command = redactCommandLine(args || comm);
       addProcessCounts(info, name);
       const classification = classifyProcess(name, command);
