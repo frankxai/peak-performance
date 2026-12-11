@@ -13,7 +13,7 @@ function emitted(relative) {
       attempted.push(args); throw new Error('A process command is forbidden in this fixture');
     } };
     if (name === 'node:fs') return { existsSync: () => false, statSync: () => { throw new Error('No filesystem probe admitted'); } };
-    if (name === 'node:os' || name === 'node:path') return require(name);
+    if (name === 'node:os' || name === 'node:path' || name === 'node:buffer') return require(name);
     throw new Error('Unexpected module in compiled fixture: ' + name);
   };
   const source = fs.readFileSync(file, 'utf8');
