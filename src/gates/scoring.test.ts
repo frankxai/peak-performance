@@ -71,13 +71,13 @@ describe('Scoring Engine', () => {
   });
 
   test('scoreCpuGpu assigns scores correctly', () => {
-    const perfectCpu = { loadPct: 20, model: 'M1', logicalCores: 8, cores: 8, idlePct: 80 };
+    const perfectCpu = { status: 'measured' as const, loadPct: 20, model: 'M1', logicalCores: 8, cores: 8, idlePct: 80, systemLoadPct: 5, sampleMs: 350 };
     assert.equal(scoreCpuGpu(perfectCpu, null).score, 10);
 
-    const highCpu = { loadPct: 85, model: 'M1', logicalCores: 8, cores: 8, idlePct: 15 };
+    const highCpu = { ...perfectCpu, loadPct: 85, idlePct: 15 };
     assert.equal(scoreCpuGpu(highCpu, null).score, 8);
 
-    const critCpu = { loadPct: 98, model: 'M1', logicalCores: 8, cores: 8, idlePct: 2 };
+    const critCpu = { ...perfectCpu, loadPct: 98, idlePct: 2 };
     assert.equal(scoreCpuGpu(critCpu, null).score, 7);
 
     const perfectGpu = { name: 'GPU', tempC: 50, utilPct: 30, memUsedMB: 1000, memTotalMB: 4000, driverVersion: '1.0' };
@@ -99,7 +99,14 @@ describe('Scoring Engine', () => {
       protectedCount: 10,
       edgeChromeTabs: 5,
       topConsumers: [],
-      processes: []
+      processes: [],
+      status: 'measured' as const,
+      codexTaskRuntimeCount: 0,
+      mcpCount: 0,
+      mcpProcessCount: 0,
+      mcpMemoryMB: 0,
+      duplicateMcpProcesses: 0,
+      agentTreeMemoryMB: 0,
     };
     assert.equal(scoreProcesses(perfectProcs).score, 10);
 

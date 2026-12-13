@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
+import { posix } from 'node:path';
 import vm from 'node:vm';
 import { test } from 'node:test';
 
@@ -26,10 +27,13 @@ function fixture() {
   const context = vm.createContext({
     runAudit: () => { audits++; return { recommendations: fixtures, totalScore: 60, grade: 'C' }; },
     runAllFixes: plans.runAllFixes,
-    resolve: () => '/fixture/.pp/history.json',
+    WORKLOADS: ['interactive'],
+    isAbsolute: posix.isAbsolute,
+    resolve: posix.resolve,
+    statSync: () => ({ isDirectory: () => true }),
     console: { log: (...args) => output.push(args.join(' ')), error: (...args) => errors.push(args.join(' ')) },
     process: {
-      argv: ['node', 'pp', 'fix'], env: {}, cwd: () => '/fixture', exitCode: 0,
+      argv: ['node', 'pp', 'fix'], env: {}, platform: 'linux', cwd: () => '/fixture', exitCode: 0,
       stdout: { write: text => output.push(text) }, stderr: { write: text => errors.push(text) },
       stdin: { setEncoding() {}, on: (event, callback) => { input[event] = callback; } },
     },

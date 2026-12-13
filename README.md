@@ -87,6 +87,7 @@ Exposes three tools: `pp_audit`, `pp_trend`, `pp_fix`.
 | `pp inspect [--all|--json]` | Process census with memory, command, role, reasoning, and protected-process classification |
 | `pp watch [--seconds N] [--interval N] [--log path]` | Bounded process start/stop ledger for Starlight/JarvisOps ingestion |
 | `pp maintain [--json]` | Predict maintenance posture, swarm posture, and safe action paths |
+| `pp preflight --workload <kind> [--reserve-gb N] [--json]` | Check RAM and storage admission for a local workload |
 | `pp overnight [--write|--json|--md]` | Build an overnight swarm guard plan with Queen/SDS/process instructions |
 | `pp snapshot [notes]` | Screenshot both screens + audit + agent census |
 
@@ -198,6 +199,10 @@ Default ledger path:
 The watcher is bounded by default and is not an always-on background service.
 
 ## Predictive Maintenance
+
+`pp preflight` enforces the workload reserve plus 4 GiB. A larger explicit reserve raises the requirement. Storage checks cover the system, target and temporary volumes. Disk-growing work holds below 50 GiB or 8% free. Below 4%, preflight signals a freeze. Storage measurement needs Node.js 18.15 or newer. Budgeted work holds where a required probe is unsupported, including crash history on platforms other than Windows.
+
+`pp overnight` is an advisory plan. Run workload-specific preflight before starting any overnight worker or disk-growing step.
 
 `pp maintain` turns the audit and process map into an operating posture:
 

@@ -6,7 +6,11 @@ import type { AuditResult, PPConfig, Recommendation } from '../types.js';
 import { DEFAULT_CONFIG } from '../types.js';
 import {
   probeMemory, probeCpu, probeDisk, probeGpu,
-  probeProcesses, probeGit, probeSecrets, probeTemp, probeUptime,
+  probeProcesses, probeGit, probeSecrets, probeTemp, probeUptime, probeCrashLoops,
+} from './probes.js';
+import type {
+  MemoryInfo, CpuInfo, DiskInfo, GpuInfo, ProcessInfo,
+  GitInfo, SecretsInfo, TempInfo, CrashLoopInfo,
 } from './probes.js';
 import {
   scoreDisk, scoreMemory, scoreCpuGpu, scoreProcesses,
@@ -14,9 +18,25 @@ import {
   scoreAgentLoad, scoreSystem, grade,
 } from '../gates/scoring.js';
 
-export function runAudit(config: Partial<PPConfig> = {}): AuditResult {
-  const cfg = { ...DEFAULT_CONFIG, ...config };
+export interface AuditProbeSnapshot {
+  mem: MemoryInfo;
+  cpu: CpuInfo;
+  disk: DiskInfo;
+  gpu: GpuInfo | null;
+  procs: ProcessInfo;
+  git: GitInfo;
+  secrets: SecretsInfo;
+  temp: TempInfo;
+  uptime: { uptimeHours: number };
+  crashes: CrashLoopInfo;
+}
 
+export interface AuditExecution {
+  audit: AuditResult;
+  snapshot: AuditProbeSnapshot;
+}
+
+function collectAuditProbes(cfg: PPConfig): Omit<AuditProbeSnapshot, 'crashes'> {
   // Run all probes
   const mem = probeMemory();
   const cpu = probeCpu();
@@ -27,6 +47,23 @@ export function runAudit(config: Partial<PPConfig> = {}): AuditResult {
   const secrets = probeSecrets(cfg.cwd);
   const temp = probeTemp();
   const uptime = probeUptime();
+
+  return { mem, cpu, disk, gpu, procs, git, secrets, temp, uptime };
+}
+
+export function runAuditWithProbes(config: Partial<PPConfig> = {}): AuditExecution {
+  const cfg = { ...DEFAULT_CONFIG, ...config };
+  const probes = collectAuditProbes(cfg);
+  return { audit: scoreAuditSnapshot(probes, cfg), snapshot: { ...probes, crashes: probeCrashLoops() } };
+}
+
+export function runAudit(config: Partial<PPConfig> = {}): AuditResult {
+  const cfg = { ...DEFAULT_CONFIG, ...config };
+  return scoreAuditSnapshot(collectAuditProbes(cfg), cfg);
+}
+
+function scoreAuditSnapshot(snapshot: Omit<AuditProbeSnapshot, 'crashes'>, cfg: PPConfig): AuditResult {
+  const { mem, cpu, disk, gpu, procs, git, secrets, temp, uptime } = snapshot;
 
   // Score all gates
   const gates = [

@@ -52,6 +52,20 @@ test('protected browser guidance preserves personal sessions', () => {
   assert.match(subject.processActionHint(result), /leave personal browsers open/i);
 });
 
+test('known runtime variants and launchers protect MCP servers', () => {
+  for (const [name, command] of [
+    ['uvx.exe', 'uvx.exe modelcontextprotocol server'],
+    ['python3.12.exe', 'python3.12.exe -m mcp server'],
+    ['headroom.exe', 'headroom.exe mcp serve'],
+    ['npx.cmd', 'npx.cmd @modelcontextprotocol/server-memory'],
+  ]) {
+    const result = subject.classifyProcess(name, command);
+    assert.equal(result.role, 'mcp', name);
+    assert.equal(result.protected, true, name);
+  }
+  assert.notEqual(subject.classifyProcess('uvx.exe', 'uvx.exe ruff check').role, 'mcp');
+});
+
 test('browser counts include all four browser families and reject lookalikes', () => {
   const info = { nodeCount: 0, claudeCount: 0, cursorCount: 0, codexCount: 0, vscodeCount: 0, edgeChromeTabs: 0 };
   for (const name of ['chrome.exe', 'msedge.exe', 'brave.exe', 'comet.exe', 'Brave', 'notchrome.exe']) {
