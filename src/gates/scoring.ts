@@ -89,15 +89,28 @@ export function scoreCpuGpu(cpu: CpuInfo, gpu: GpuInfo | null): GateScore {
   };
 }
 
+export function countNamedAgents(procs: ProcessInfo): number {
+  return (
+    procs.claudeCount +
+    procs.cursorCount +
+    procs.codexCount +
+    (procs.agyCount ?? 0) +
+    (procs.hermesCount ?? 0) +
+    (procs.grokCount ?? 0) +
+    (procs.opencodeCount ?? 0)
+  );
+}
+
 // ─── Heart (Process Health) ─────────────────────────────────────
 export function scoreProcesses(procs: ProcessInfo): GateScore {
   let score = 10;
-  const agents = procs.claudeCount + procs.cursorCount + procs.codexCount;
+  const agents = countNamedAgents(procs);
   const nodePerAgent = agents > 0 ? Math.round(procs.nodeCount / agents) : procs.nodeCount;
+  const heavyAgentCount = Math.max(procs.claudeCount, agents);
 
   // Agent instance count
-  if (procs.claudeCount > 10) score -= 3;
-  else if (procs.claudeCount > 6) score -= 2;
+  if (heavyAgentCount > 10) score -= 3;
+  else if (heavyAgentCount > 6) score -= 2;
   else if (procs.claudeCount > 4) score -= 1;
 
   // Node:Agent ratio (healthy is 3-5:1)
@@ -109,19 +122,31 @@ export function scoreProcesses(procs: ProcessInfo): GateScore {
   if (procs.totalProcesses > 600) score -= 2;
   else if (procs.totalProcesses > 400) score -= 1;
 
+  // Duplicate or orphaned MCP trees
+  if (procs.duplicateMcpProcesses > 30) score -= 2;
+  else if (procs.duplicateMcpProcesses > 10) score -= 1;
+  if ((procs.orphanMcpCount ?? 0) > 0) score -= 1;
+
   score = Math.max(0, Math.min(10, score));
 
   return {
     id: 'processes',
     score,
     status: status(score),
-    detail: `${agents} AI agents, ${procs.nodeCount} node, ${procs.totalProcesses} total (${nodePerAgent}:1 node/agent)`,
+    detail: `${agents} AI agents, ${procs.nodeCount} node, ${procs.mcpCount} MCP (${procs.duplicateMcpProcesses} dupes), ${procs.totalProcesses} total (${nodePerAgent}:1 node/agent)`,
     metrics: {
       claude: procs.claudeCount,
+      agy: procs.agyCount ?? 0,
       cursor: procs.cursorCount,
       codex: procs.codexCount,
+      hermes: procs.hermesCount ?? 0,
+      grok: procs.grokCount ?? 0,
+      opencode: procs.opencodeCount ?? 0,
       vscode: procs.vscodeCount,
       node: procs.nodeCount,
+      mcp: procs.mcpCount,
+      duplicateMcp: procs.duplicateMcpProcesses,
+      orphanMcp: procs.orphanMcpCount ?? 0,
       total: procs.totalProcesses,
       protected: procs.protectedCount,
     },
@@ -241,10 +266,17 @@ export function scoreKnowledge(cwd: string): GateScore {
 // ─── Unity (Agent Load) ─────────────────────────────────────────
 export function scoreAgentLoad(mem: MemoryInfo, procs: ProcessInfo): GateScore {
   let score = 10;
-  const agents = procs.claudeCount + procs.cursorCount + procs.codexCount;
+  const agents = countNamedAgents(procs);
 
   // Agent memory pressure: estimate agent RAM consumption
-  const estAgentMB = procs.claudeCount * 450 + procs.cursorCount * 300 + procs.codexCount * 200;
+  const estAgentMB =
+    procs.claudeCount * 450 +
+    (procs.agyCount ?? 0) * 450 +
+    procs.cursorCount * 300 +
+    procs.codexCount * 200 +
+    (procs.hermesCount ?? 0) * 250 +
+    (procs.grokCount ?? 0) * 200 +
+    (procs.opencodeCount ?? 0) * 200;
   const agentPct = Math.round(estAgentMB / mem.totalMB * 100);
 
   if (agentPct > 40) score -= 4;
@@ -261,7 +293,13 @@ export function scoreAgentLoad(mem: MemoryInfo, procs: ProcessInfo): GateScore {
     score,
     status: status(score),
     detail: `${agents} agents using ~${estAgentMB}MB (${agentPct}% of ${mem.totalMB}MB)`,
-    metrics: { agents, estAgentMB, agentPct },
+    metrics: {
+      agents,
+      estAgentMB,
+      agentPct,
+      agentTreeMemoryMB: procs.agentTreeMemoryMB,
+      agentTreeCommitMB: procs.agentTreeCommitMB ?? procs.agentTreeMemoryMB,
+    },
   };
 }
 

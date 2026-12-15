@@ -178,7 +178,14 @@ export function formatMarkdown(audit: AuditResult, theme: Theme = 'arcanea'): st
 }
 
 export function formatProcessInspection(procs: ProcessInfo, limit = 20): string {
-  const agents = procs.claudeCount + procs.cursorCount + procs.codexCount;
+  const agents =
+    procs.claudeCount +
+    procs.cursorCount +
+    procs.codexCount +
+    (procs.agyCount ?? 0) +
+    (procs.hermesCount ?? 0) +
+    (procs.grokCount ?? 0) +
+    (procs.opencodeCount ?? 0);
   const rows = procs.processes.length > 0 ? procs.processes : procs.topConsumers;
   const visibleRows = rows.slice(0, Math.max(1, limit));
   const lines: string[] = [];
@@ -186,23 +193,32 @@ export function formatProcessInspection(procs: ProcessInfo, limit = 20): string 
   lines.push('');
   lines.push('\x1b[1m  Peak Performance Process Inspection\x1b[0m');
   lines.push('');
-  lines.push(`  Total: ${procs.totalProcesses} | Agents: ${agents} | Node: ${procs.nodeCount} | Protected: ${procs.protectedCount}`);
+  lines.push(
+    `  Total: ${procs.totalProcesses} | Agents: ${agents} (AGY ${procs.agyCount ?? 0}, Claude ${procs.claudeCount}, Codex ${procs.codexCount}, Cursor ${procs.cursorCount}, Hermes ${procs.hermesCount ?? 0}) | Node: ${procs.nodeCount} | Protected: ${procs.protectedCount}`
+  );
+  lines.push(
+    `  MCP: ${procs.mcpCount} servers (${procs.mcpProcessCount} procs) / WS ${procs.mcpMemoryMB}MB, Commit ${procs.mcpCommitMB ?? procs.mcpMemoryMB}MB | Dupes: ${procs.duplicateMcpProcesses} | Orphans: ${procs.orphanMcpCount ?? 0}`
+  );
+  lines.push(
+    `  Dev servers: ${procs.devServerCount ?? 0} (${procs.devServerCommitMB ?? 0}MB commit) | Agent tree: WS ${procs.agentTreeMemoryMB}MB / Commit ${procs.agentTreeCommitMB ?? procs.agentTreeMemoryMB}MB`
+  );
   lines.push(`  Browsers: ${procs.edgeChromeTabs} | Editors: ${procs.vscodeCount}`);
   lines.push(`  Showing: ${visibleRows.length}/${rows.length} process rows`);
   lines.push('');
   lines.push('  Top memory consumers');
-  lines.push('  PID      MB       Role         Guard     Command');
-  lines.push('  -------  -------  -----------  --------  ----------------------------------------------');
+  lines.push('  PID      WS_MB    Commit   Role         Guard     Command');
+  lines.push('  -------  -------  -------  -----------  --------  ----------------------------------------------');
 
   for (const proc of visibleRows) {
     const guard = proc.protected ? 'guarded' : 'review';
     const role = proc.role.padEnd(11).slice(0, 11);
-    const command = truncate(proc.command.replace(/\s+/g, ' '), 78);
+    const commitStr = proc.commitMB !== undefined ? String(proc.commitMB) : '-';
+    const command = truncate(proc.command.replace(/\s+/g, ' '), 74);
     lines.push(
-      `  ${String(proc.pid).padEnd(7)}  ${String(proc.memMB).padStart(7)}  ${role}  ${guard.padEnd(8)}  ${command}`
+      `  ${String(proc.pid).padEnd(7)}  ${String(proc.memMB).padStart(7)}  ${commitStr.padStart(7)}  ${role}  ${guard.padEnd(8)}  ${command}`
     );
     if (proc.protectionReason) {
-      lines.push(`                                      reason: ${proc.protectionReason}`);
+      lines.push(`                                               reason: ${proc.protectionReason}`);
     }
   }
 

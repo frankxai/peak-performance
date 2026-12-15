@@ -6,6 +6,7 @@ import {
   scoreMemory,
   scoreCpuGpu,
   scoreProcesses,
+  scoreAgentLoad,
   scoreSystem,
   grade
 } from './scoring.js';
@@ -123,6 +124,24 @@ describe('Scoring Engine', () => {
       nodeCount: 20 // 20 per agent
     };
     assert.equal(scoreProcesses(tooManyNode).score, 7); // node/agent > 15 => -3
+
+    const multiHarnessProcs = {
+      ...perfectProcs,
+      claudeCount: 0,
+      agyCount: 10,
+      hermesCount: 1,
+      nodeCount: 44, // 4 per agent
+      duplicateMcpProcesses: 32,
+      orphanMcpCount: 2,
+    };
+    const multiResult = scoreProcesses(multiHarnessProcs);
+    assert.equal(multiResult.score, 4); // >10 agents (-3), >30 dupes (-2), orphan MCP (-1) => 4
+    assert.equal(multiResult.metrics.agy, 10);
+    assert.equal(multiResult.metrics.hermes, 1);
+
+    const agentLoad = scoreAgentLoad({ totalMB: 32000, freeMB: 16000, usedPct: 50 }, multiHarnessProcs);
+    assert.equal(agentLoad.metrics.agents, 11);
+    assert.equal(agentLoad.metrics.estAgentMB, 4750);
   });
 
   test('scoreSystem composite scoring works', () => {

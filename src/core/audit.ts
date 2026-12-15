@@ -101,10 +101,47 @@ function scoreAuditSnapshot(snapshot: Omit<AuditProbeSnapshot, 'crashes'>, cfg: 
     });
   }
 
-  if (procs.claudeCount > 4) {
+  const namedAgents =
+    procs.claudeCount +
+    procs.cursorCount +
+    procs.codexCount +
+    (procs.agyCount ?? 0) +
+    (procs.hermesCount ?? 0) +
+    (procs.grokCount ?? 0) +
+    (procs.opencodeCount ?? 0);
+
+  if (procs.claudeCount > 4 || namedAgents > 6) {
     recommendations.push({
       priority: 'high', gate: 'agents',
-      message: `${procs.claudeCount} Claude instances — recommend max 4 for ${mem.totalMB}MB RAM`,
+      message: `${namedAgents} active agent sessions (${procs.claudeCount} Claude, ${procs.agyCount ?? 0} Antigravity, ${procs.codexCount} Codex) — close idle sessions to reclaim agent & MCP memory`,
+      autoFixable: false,
+    });
+  }
+
+  if ((procs.orphanMcpCount ?? 0) > 0) {
+    recommendations.push({
+      priority: 'high', gate: 'processes',
+      message: `${procs.orphanMcpCount} orphaned MCP process(es) with dead parent PIDs — inspect and clean up with a receipt`,
+      autoFixable: false,
+    });
+  }
+
+  if ((procs.devServerCommitMB ?? 0) >= 1024) {
+    recommendations.push({
+      priority: 'high', gate: 'processes',
+      message: `${procs.devServerCount ?? 0} dev server(s) holding ${procs.devServerCommitMB}MB commit — manage/reap via SDS`,
+      fix: 'sds status -IncludeUnmanaged; sds reap',
+      autoFixable: false,
+    });
+  }
+
+  if (procs.duplicateMcpProcesses > 10) {
+    const ownerSummary = procs.codexTaskRuntimeCount > 0
+      ? `${procs.codexTaskRuntimeCount} Codex task runtime(s) and ${namedAgents} named agent session(s)`
+      : `${namedAgents} active agent session(s)`;
+    recommendations.push({
+      priority: 'medium', gate: 'processes',
+      message: `${ownerSummary} own ${procs.mcpCount} MCP servers (${procs.mcpCommitMB ?? procs.mcpMemoryMB}MB commit, ${procs.duplicateMcpProcesses} duplicate copies) — close idle sessions instead of killing MCP children`,
       autoFixable: false,
     });
   }
