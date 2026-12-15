@@ -279,14 +279,23 @@ export interface ProcessInfo {
   cursorCount: number;
   codexCount: number;
   vscodeCount: number;
+  agyCount?: number;
+  hermesCount?: number;
+  grokCount?: number;
+  opencodeCount?: number;
   edgeChromeTabs: number;
   protectedCount: number;
   codexTaskRuntimeCount: number;
   mcpCount: number;
   mcpProcessCount: number;
   mcpMemoryMB: number;
+  mcpCommitMB?: number;
   duplicateMcpProcesses: number;
+  orphanMcpCount?: number;
+  devServerCount?: number;
+  devServerCommitMB?: number;
   agentTreeMemoryMB: number;
+  agentTreeCommitMB?: number;
   processes: ProcessConsumer[];
   topConsumers: ProcessConsumer[];
 }
@@ -309,6 +318,7 @@ export interface ProcessConsumer {
   parentPid: number;
   name: string;
   memMB: number;
+  commitMB?: number;
   role: ProcessRole;
   protected: boolean;
   protectionReason?: string;
@@ -324,6 +334,10 @@ const PROCESS_MATCHERS: Record<string, (name: string) => boolean> = {
   cursor: (n) => n === 'cursor.exe' || n === 'cursor',
   codex: (n) => n === 'codex.exe' || n === 'codex',
   vscode: (n) => n === 'code.exe' || n === 'code',
+  agy: (n) => n === 'agy.exe' || n === 'agy',
+  hermes: (n) => n === 'hermes.exe' || n === 'hermes',
+  grok: (n) => n === 'grok.exe' || n === 'grok',
+  opencode: (n) => n === 'opencode.exe' || n === 'opencode',
   browser: (n) => /^(chrome|msedge|brave|comet)(\.exe)?$/.test(n),
 };
 
@@ -362,7 +376,7 @@ const WINDOWS_PROTECTED_NAMES = new Set([
 ]);
 
 const MCP_LAUNCHER_NAME = /^(node|pythonw?(?:\d+(?:\.\d+)*)?|bun|deno|uvx?|npx|cmd|powershell|pwsh|bash|sh|railway|headroom)(?:\.exe|\.cmd)?$/i;
-const AGENT_RUNTIME_NAME = /^(node_repl|claude|codex)(?:\.exe|\.cmd)?$/i;
+const AGENT_RUNTIME_NAME = /^(node_repl|claude|codex|agy|hermes|grok|opencode)(?:\.exe|\.cmd)?$/i;
 
 interface WinProcessRow {
   ProcessId?: number | string;
@@ -370,6 +384,7 @@ interface WinProcessRow {
   Name?: string;
   CommandLine?: string | null;
   WorkingSetSize?: number | string | null;
+  PrivatePageCount?: number | string | null;
 }
 
 function parseJsonArray<T>(raw: string): T[] {
@@ -411,13 +426,33 @@ function classifyProcess(name: string, command: string): Pick<ProcessConsumer, '
     cmd.includes('mcp-obsidian') ||
     cmd.includes('/packages/mcp/') ||
     cmd.includes('\\packages\\mcp\\') ||
-    cmd.includes('headroom mcp serve')
+    cmd.includes('headroom mcp serve') ||
+    cmd.includes('mcp-bridge') ||
+    cmd.includes('sidecars/') ||
+    cmd.includes('sidecars\\') ||
+    cmd.includes('starlight-memory.mjs mcp') ||
+    cmd.includes('infogenius/mcp-server') ||
+    cmd.includes('infogenius\\mcp-server') ||
+    cmd.includes('department-lab/mcp') ||
+    cmd.includes('department-lab\\mcp') ||
+    cmd.includes('observability-mcp') ||
+    cmd.includes('gdrive-mcp') ||
+    cmd.includes('hyperagent-mcp') ||
+    cmd.includes('v0-mcp') ||
+    cmd.includes('context7-mcp')
   );
 
-  if (n.includes('antigravity') || cmd.includes('antigravity')) {
+  if (PROCESS_MATCHERS.agy(n) || n.includes('antigravity') || cmd.includes('antigravity')) {
     return { role: 'ai-agent', protected: true, protectionReason: 'active coding-agent workspace' };
   }
-  if (PROCESS_MATCHERS.claude(n) || PROCESS_MATCHERS.codex(n) || PROCESS_MATCHERS.cursor(n)) {
+  if (
+    PROCESS_MATCHERS.claude(n) ||
+    PROCESS_MATCHERS.codex(n) ||
+    PROCESS_MATCHERS.cursor(n) ||
+    PROCESS_MATCHERS.hermes(n) ||
+    PROCESS_MATCHERS.grok(n) ||
+    PROCESS_MATCHERS.opencode(n)
+  ) {
     return { role: 'ai-agent', protected: true, protectionReason: 'active AI agent session' };
   }
   if ((n === 'node_repl.exe' || n === 'node_repl') && cmd.includes('openai') && cmd.includes('codex')) {
@@ -515,10 +550,14 @@ function addProcessCounts(info: ProcessInfo, name: string): void {
   if (PROCESS_MATCHERS.cursor(n)) info.cursorCount++;
   if (PROCESS_MATCHERS.codex(n)) info.codexCount++;
   if (PROCESS_MATCHERS.vscode(n)) info.vscodeCount++;
+  if (PROCESS_MATCHERS.agy(n)) info.agyCount = (info.agyCount ?? 0) + 1;
+  if (PROCESS_MATCHERS.hermes(n)) info.hermesCount = (info.hermesCount ?? 0) + 1;
+  if (PROCESS_MATCHERS.grok(n)) info.grokCount = (info.grokCount ?? 0) + 1;
+  if (PROCESS_MATCHERS.opencode(n)) info.opencodeCount = (info.opencodeCount ?? 0) + 1;
   if (PROCESS_MATCHERS.browser(n)) info.edgeChromeTabs++;
 }
 
-function finalizeProcessInfo(info: ProcessInfo): void {
+export function finalizeProcessInfo(info: ProcessInfo): void {
   const mcpProcesses = info.processes.filter(proc => proc.role === 'mcp');
   info.codexTaskRuntimeCount = info.processes.filter(proc => {
     const name = proc.name.toLowerCase();
@@ -527,11 +566,18 @@ function finalizeProcessInfo(info: ProcessInfo): void {
   }).length;
   info.mcpProcessCount = mcpProcesses.length;
   info.mcpMemoryMB = Math.round(mcpProcesses.reduce((sum, proc) => sum + proc.memMB, 0) * 10) / 10;
+  info.mcpCommitMB = Math.round(mcpProcesses.reduce((sum, proc) => sum + (proc.commitMB ?? proc.memMB), 0) * 10) / 10;
 
+  const allPids = new Set(info.processes.map(proc => proc.pid));
   const mcpPids = new Set(mcpProcesses.map(proc => proc.pid));
   const mcpParentPids = new Set(mcpProcesses.filter(proc => mcpPids.has(proc.parentPid)).map(proc => proc.parentPid));
   const mcpServers = mcpProcesses.filter(proc => !mcpParentPids.has(proc.pid));
   info.mcpCount = mcpServers.length;
+  info.orphanMcpCount = mcpServers.filter(proc => proc.parentPid > 0 && !allPids.has(proc.parentPid)).length;
+
+  const devServers = info.processes.filter(proc => proc.role === 'dev-server');
+  info.devServerCount = devServers.length;
+  info.devServerCommitMB = Math.round(devServers.reduce((sum, proc) => sum + (proc.commitMB ?? proc.memMB), 0) * 10) / 10;
 
   const commandCounts = new Map<string, number>();
   for (const proc of mcpServers) {
@@ -555,16 +601,16 @@ function finalizeProcessInfo(info: ProcessInfo): void {
     agentTreePids.add(pid);
     queue.push(...(children.get(pid) ?? []));
   }
-  info.agentTreeMemoryMB = Math.round(info.processes
-    .filter(proc => agentTreePids.has(proc.pid))
-    .reduce((sum, proc) => sum + proc.memMB, 0) * 10) / 10;
+  const agentTreeProcs = info.processes.filter(proc => agentTreePids.has(proc.pid));
+  info.agentTreeMemoryMB = Math.round(agentTreeProcs.reduce((sum, proc) => sum + proc.memMB, 0) * 10) / 10;
+  info.agentTreeCommitMB = Math.round(agentTreeProcs.reduce((sum, proc) => sum + (proc.commitMB ?? proc.memMB), 0) * 10) / 10;
 }
 
 function probeWindowsProcesses(info: ProcessInfo): boolean {
   const ps = [
     '$ErrorActionPreference = "Stop";',
     'Get-CimInstance Win32_Process |',
-    'Select-Object ProcessId,ParentProcessId,Name,CommandLine,WorkingSetSize |',
+    'Select-Object ProcessId,ParentProcessId,Name,CommandLine,WorkingSetSize,PrivatePageCount |',
     'ConvertTo-Json -Compress -Depth 2',
   ].join(' ');
   const rows = parseJsonArray<WinProcessRow>(runPS(ps, 15_000));
@@ -587,6 +633,12 @@ function probeWindowsProcesses(info: ProcessInfo): boolean {
 
     const command = redactCommandLine(String(row.CommandLine ?? name));
     const memMB = Math.round((Number(row.WorkingSetSize ?? 0) / 1024 / 1024) * 10) / 10;
+    const rawCommit = row.PrivatePageCount !== undefined && row.PrivatePageCount !== null
+      ? Number(row.PrivatePageCount)
+      : Number.NaN;
+    const commitMB = Number.isFinite(rawCommit) && rawCommit >= 0
+      ? Math.round((rawCommit / 1024 / 1024) * 10) / 10
+      : undefined;
     const classification = classifyProcess(name, command);
     if (classification.protected) info.protectedCount++;
 
@@ -598,6 +650,7 @@ function probeWindowsProcesses(info: ProcessInfo): boolean {
       parentPid: safeInt(String(row.ParentProcessId ?? 0)),
       name,
       memMB,
+      ...(commitMB !== undefined ? { commitMB } : {}),
       command,
       reasoning,
       actionHint,
@@ -605,7 +658,7 @@ function probeWindowsProcesses(info: ProcessInfo): boolean {
     });
   }
 
-  info.processes = consumers.sort((a, b) => b.memMB - a.memMB);
+  info.processes = consumers.sort((a, b) => Math.max(b.memMB, b.commitMB ?? 0) - Math.max(a.memMB, a.commitMB ?? 0));
   info.topConsumers = info.processes.slice(0, 20);
   finalizeProcessInfo(info);
 
@@ -621,14 +674,23 @@ export function probeProcesses(): ProcessInfo {
     cursorCount: 0,
     codexCount: 0,
     vscodeCount: 0,
+    agyCount: 0,
+    hermesCount: 0,
+    grokCount: 0,
+    opencodeCount: 0,
     edgeChromeTabs: 0,
     protectedCount: 0,
     codexTaskRuntimeCount: 0,
     mcpCount: 0,
     mcpProcessCount: 0,
     mcpMemoryMB: 0,
+    mcpCommitMB: 0,
     duplicateMcpProcesses: 0,
+    orphanMcpCount: 0,
+    devServerCount: 0,
+    devServerCommitMB: 0,
     agentTreeMemoryMB: 0,
+    agentTreeCommitMB: 0,
     processes: [],
     topConsumers: [],
   };
@@ -680,6 +742,13 @@ export function probeProcesses(): ProcessInfo {
   }
 
   return info;
+}
+
+export function inspectProcessClassification(
+  name: string,
+  command: string,
+): Pick<ProcessConsumer, 'role' | 'protected' | 'protectionReason'> {
+  return classifyProcess(name, command);
 }
 
 // ─── GIT ────────────────────────────────────────────────────────

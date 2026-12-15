@@ -13,8 +13,12 @@ export interface AgentProfile {
 
 const AGENT_SIGNATURES: Omit<AgentProfile, 'count'>[] = [
   { name: 'Claude Code', processName: 'claude', estimatedMemMB: 450, category: 'cli' },
+  { name: 'Antigravity', processName: 'agy', estimatedMemMB: 450, category: 'cli' },
   { name: 'Cursor', processName: 'cursor', estimatedMemMB: 300, category: 'ide' },
   { name: 'Codex CLI', processName: 'codex', estimatedMemMB: 200, category: 'cli' },
+  { name: 'Hermes', processName: 'hermes', estimatedMemMB: 250, category: 'cli' },
+  { name: 'Grok CLI', processName: 'grok', estimatedMemMB: 200, category: 'cli' },
+  { name: 'OpenCode', processName: 'opencode', estimatedMemMB: 200, category: 'cli' },
   { name: 'VS Code', processName: 'code', estimatedMemMB: 250, category: 'ide' },
   { name: 'Windsurf', processName: 'windsurf', estimatedMemMB: 300, category: 'ide' },
   { name: 'Copilot', processName: 'copilot', estimatedMemMB: 150, category: 'extension' },
@@ -25,8 +29,12 @@ export function detectAgents(procs: ProcessInfo): AgentProfile[] {
 
   const countMap: Record<string, number> = {
     claude: procs.claudeCount,
+    agy: procs.agyCount ?? 0,
     cursor: procs.cursorCount,
     codex: procs.codexCount,
+    hermes: procs.hermesCount ?? 0,
+    grok: procs.grokCount ?? 0,
+    opencode: procs.opencodeCount ?? 0,
     code: procs.vscodeCount,
   };
 

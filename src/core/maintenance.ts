@@ -139,7 +139,14 @@ function maintenanceFromSnapshot<Score extends number | null>(
   const diskKnown = Number.isFinite(disk.totalGB) && disk.totalGB > 0 && Number.isFinite(disk.freeGB) && disk.freeGB >= 0 && disk.freeGB <= disk.totalGB && Number.isFinite(disk.usedPct) && disk.usedPct >= 0 && disk.usedPct <= 100;
   const probeEvidence: NonNullable<MaintenancePlan['probeEvidence']> = { sampledAt, memory: memoryKnown ? 'measured' : 'unknown', disk: diskKnown ? 'measured' : 'unknown', cpu: cpu.status ?? 'unknown', processes: procs.status ?? 'unknown', crashes: crashes.status ?? 'unknown' };
   const unknownProbes = (['memory', 'disk', 'cpu', 'processes', 'crashes'] as const).filter(key => probeEvidence[key] !== 'measured');
-  const namedAgentCount = procs.claudeCount + procs.cursorCount + procs.codexCount;
+  const namedAgentCount =
+    procs.claudeCount +
+    procs.cursorCount +
+    procs.codexCount +
+    (procs.agyCount ?? 0) +
+    (procs.hermesCount ?? 0) +
+    (procs.grokCount ?? 0) +
+    (procs.opencodeCount ?? 0);
   const aiProcessCount = roleCount(procs, 'ai-agent');
   const localModelCount = roleCount(procs, 'local-model');
   const mcpCount = procs.mcpCount;
@@ -164,7 +171,10 @@ function maintenanceFromSnapshot<Score extends number | null>(
   if (namedAgentCount > 25) reasons.push(`${namedAgentCount} named AI-agent processes are active; new swarms should be gated.`);
   if (procs.codexTaskRuntimeCount > 4) reasons.push(`${procs.codexTaskRuntimeCount} Codex task runtimes are active behind ${procs.codexCount} visible Codex process(es).`);
   if (procs.nodeCount > 90) reasons.push(`${procs.nodeCount} node processes are active; inspect for orphaned build/dev/MCP processes.`);
-  if (procs.mcpCount > 20) reasons.push(`${procs.mcpCount} MCP servers (${procs.mcpProcessCount} tree processes) use ~${procs.mcpMemoryMB}MB; ${procs.duplicateMcpProcesses} are duplicate server-command copies across task runtimes.`);
+  if (procs.mcpCount > 20) {
+    const mcpMB = procs.mcpCommitMB ?? procs.mcpMemoryMB;
+    reasons.push(`${procs.mcpCount} MCP servers (${procs.mcpProcessCount} tree processes) use ~${mcpMB}MB (${procs.mcpMemoryMB}MB WS); ${procs.duplicateMcpProcesses} are duplicate server-command copies across ${namedAgentCount} agent session(s) / ${procs.codexTaskRuntimeCount} task runtime(s).`);
+  }
   if (cpu.loadPct >= 70 || cpu.systemLoadPct >= 35) reasons.push(`CPU is ${cpu.loadPct}% busy with ${cpu.systemLoadPct}% kernel/interrupt time.`);
   if (crashes.topAppCrashes > 0) reasons.push(`${crashes.topApp || 'Applications'} recorded ${crashes.topAppCrashes} crashes in ${crashes.windowMinutes} minutes (${crashes.totalCrashes} total recent crashes).`);
   if (localModelCount > 0) reasons.push(`${localModelCount} local model processes are protected; ask before stopping local LLM work.`);
@@ -257,13 +267,17 @@ function maintenanceFromSnapshot<Score extends number | null>(
   }
 
   if (procs.codexTaskRuntimeCount > 4 || procs.duplicateMcpProcesses > 20) {
+    const ownerLabel = procs.codexTaskRuntimeCount > 0
+      ? `${procs.codexTaskRuntimeCount} Codex task runtimes and ${namedAgentCount} agent session(s)`
+      : `${namedAgentCount} active agent session(s)`;
+    const mcpCommit = procs.mcpCommitMB ?? procs.mcpMemoryMB;
     addAction(actions, {
       id: 'drain-inactive-codex-task-runtimes',
       priority: procs.codexTaskRuntimeCount > 8 ? 'now' : 'next',
       permission: 'confirm',
       owner: 'Human',
-      reason: `${procs.codexTaskRuntimeCount} Codex task runtimes own ${procs.mcpCount} MCP servers (${procs.mcpProcessCount} tree processes). Archive or close inactive Codex tasks so their full process trees exit cleanly; never kill MCP children in isolation.`,
-      expectedImpact: `Can reclaim up to ~${procs.mcpMemoryMB}MB of MCP working set while preserving active task ownership.`,
+      reason: `${ownerLabel} own ${procs.mcpCount} MCP servers (${procs.mcpProcessCount} tree processes). Archive or close inactive agent tasks/sessions so their full process trees exit cleanly; never kill MCP children in isolation.`,
+      expectedImpact: `Can reclaim up to ~${mcpCommit}MB commit (~${procs.mcpMemoryMB}MB WS) while preserving active task ownership.`,
       risk: 'medium',
       requiresReceipt: true,
     });
